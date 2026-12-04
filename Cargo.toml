@@ -24,7 +24,9 @@ members = [
     "drivers/hda",
     "drivers/usbecm",
     "drivers/virtblk",
+    "drivers/i219",
     "crates/freehold-rtx",
+    "crates/pro1000",
     "tools/drvtool",
 ]
 # A plain `cargo build` builds the drivers (for the UEFI target, as set in
@@ -37,6 +39,7 @@ default-members = [
     "drivers/hda",
     "drivers/usbecm",
     "drivers/virtblk",
+    "drivers/i219",
 ]
 
 [workspace.package]

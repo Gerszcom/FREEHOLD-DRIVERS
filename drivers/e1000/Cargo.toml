@@ -13,3 +13,4 @@ bench = false
 
 [dependencies]
 freehold-rt = { path = "../../../freehold/programs/rt" }
+pro1000 = { path = "../../crates/pro1000", features = ["rt"] }

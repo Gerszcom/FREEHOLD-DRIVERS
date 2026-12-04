@@ -11,6 +11,7 @@ name = "e1000"
 version = "1.0.0"
 dependencies = [
  "freehold-rt",
+ "pro1000",
 ]
 
 [[package]]
@@ -36,11 +37,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "i219"
+version = "1.0.0"
+dependencies = [
+ "freehold-rt",
+ "pro1000",
+]
+
+[[package]]
 name = "nvrtx"
 version = "1.0.0"
 dependencies = [
  "freehold-rt",
  "freehold-rtx",
+]
+
+[[package]]
+name = "pro1000"
+version = "1.0.0"
+dependencies = [
+ "freehold-rt",
 ]
 
 [[package]]

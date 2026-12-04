@@ -1,0 +1,81 @@
+; I219.EXE's description, for cargo drivers: it goes into the zip as
+; I219.INF (with Source= added) and into CATALOG.TXT as one line per
+; [Devices] entry. Raise Version= for every change that is published.
+; The Intel PCH LAN: the Ethernet MAC in Intel's chipsets with an Intel
+; Ethernet Connection I217, I218 or I219 PHY. Every I217/I218/I219 device ID
+; the PCI ID Repository lists (pci.ids 2026.12.04, vendor 8086), and
+; 550C/550D (I219 (19), Alder Lake), named in FreeBSD commit 77b70ad751df's
+; message; crates/pro1000/src/regs.rs has each one's name. The ThinkCentre
+; M70q Gen 3 (Q670) has 1A1C (I219-LM) or 1A1D (I219-V).
+[Driver]
+Name=I219
+Version=1.0.0-1
+File=I219.EXE
+Description=Intel Ethernet Connection I217/I218/I219 (PCH LAN)
+Licence=MIT
+Basic=Yes
+
+[Devices]
+8086:153A network
+8086:153B network
+8086:155A network
+8086:1559 network
+8086:15A0 network
+8086:15A1 network
+8086:15A2 network
+8086:15A3 network
+8086:156F network
+8086:1570 network
+8086:15B7 network
+8086:15B8 network
+8086:15B9 network
+8086:15D7 network
+8086:15D8 network
+8086:15E3 network
+8086:15D6 network
+8086:15BD network
+8086:15BE network
+8086:15BB network
+8086:15BC network
+8086:15DF network
+8086:15E0 network
+8086:15E1 network
+8086:15E2 network
+8086:0D4E network
+8086:0D4F network
+8086:0D4C network
+8086:0D4D network
+8086:0D53 network
+8086:0D55 network
+8086:15FB network
+8086:15FC network
+8086:15F9 network
+8086:15FA network
+8086:15F4 network
+8086:15F5 network
+8086:1A1E network
+8086:1A1F network
+8086:1A1C network
+8086:1A1D network
+8086:550A network
+8086:550B network
+8086:550C network
+8086:550D network
+8086:550E network
+8086:550F network
+8086:5510 network
+8086:5511 network
+8086:0DC7 network
+8086:0DC8 network
+8086:0DC5 network
+8086:0DC6 network
+8086:57A0 network
+8086:57A1 network
+8086:57B3 network
+8086:57B4 network
+8086:57B5 network
+8086:57B6 network
+8086:57B7 network
+8086:57B8 network
+8086:57B9 network
+8086:57BA network

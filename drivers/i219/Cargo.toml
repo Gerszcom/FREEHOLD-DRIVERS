@@ -1,0 +1,16 @@
+[package]
+name = "i219"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "i219"
+path = "src/main.rs"
+test = false
+bench = false
+
+[dependencies]
+freehold-rt = { path = "../../../freehold/programs/rt" }
+pro1000 = { path = "../../crates/pro1000", features = ["rt"] }

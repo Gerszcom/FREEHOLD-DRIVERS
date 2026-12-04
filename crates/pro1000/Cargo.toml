@@ -1,0 +1,33 @@
+# Intel PRO/1000 family logic shared by E1000.EXE (8254x, 82574L) and
+# I219.EXE (the PCH LAN: I217, I218, I219): the 8254x-style descriptor
+# rings and MAC set-up, MDIO through MDIC, and the PCH LAN's
+# software/firmware semaphore, ultra-low-power exit and MAC/PHY
+# interconnect sequences. Written clean-room from Intel's public manuals
+# (see src/lib.rs).
+#
+# no_std, allocation-free and #![forbid(unsafe_code)]: every register and
+# DMA access goes through the crate's traits (`Hw`, `Mem`), which each
+# driver implements over the runtime's Bar0 and Dma (FREEHOLD's
+# freehold-rt), and the host tests over a register model
+# (`cargo test -p pro1000 --target x86_64-unknown-linux-gnu`, or any host
+# tuple). It has no dependencies.
+
+[package]
+name = "pro1000"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "pro1000"
+path = "src/lib.rs"
+
+[dependencies]
+# The drivers' glue (feature "rt"): the traits over the runtime's Bar0 and
+# Dma, the network bridge, and the drivers' shared loop. Off for the host
+# tests, which need no FREEHOLD runtime.
+freehold-rt = { path = "../../../freehold/programs/rt", optional = true }
+
+[features]
+rt = ["dep:freehold-rt"]
