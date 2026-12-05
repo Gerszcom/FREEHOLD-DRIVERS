@@ -10,7 +10,7 @@
 ; interrupt per ~20 ms piece of the ring instead of a 2 ms poll.
 ; 1.2.0: every codec on the link and every widget (crates/hdacodec); HDMI
 ; and DisplayPort pins of a display codec (Pin Sense, ELD, DigEn, audio
-; infoframe); CONFIG.SYS SOUND=AUTO|HDMI|ANALOG (FREEHOLD D-401).
+; infoframe); CONFIG.SYS SOUND=AUTO|HDMI|ANALOG (FREEHOLD D-404).
 [Driver]
 Name=HDA
 Version=1.2.0-1

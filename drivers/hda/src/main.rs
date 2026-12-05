@@ -10,7 +10,7 @@
 //! As the built-in did (D-085, D-103): the controller is stopped, reset and
 //! given its command and response rings (CORB and RIRB, up to 256 entries),
 //! with the immediate command registers as the fallback; every response is
-//! acknowledged. Since 1.2.0 (FREEHOLD D-401, hardware goal item 6) it walks
+//! acknowledged. Since 1.2.0 (FREEHOLD D-404, hardware goal item 6) it walks
 //! every codec STATESTS reports — on a PC the analog codec (e.g. a Realtek
 //! ALC256) and the display codec (Intel's, for HDMI/DP) share the link —
 //! and every widget of each one's audio function group (`crates/hdacodec`,

@@ -1,0 +1,35 @@
+crates/hdacodec host tests (FREEHOLD D-404), 2026-12-05, rustc 1.97.0 (2d8144b78 2026-07-07):
+$ cargo test -p hdacodec --target x86_64-unknown-linux-gnu
+
+running 15 tests
+test tests::a_monitor_plugged_later_is_sensed_again ... ok
+test tests::analog_output_set_up ... ok
+test tests::audio_infoframe ... ok
+test tests::auto_chooses_analog_without_a_monitor ... ok
+test tests::auto_chooses_hdmi_when_a_monitor_is_present ... ok
+test tests::digital_output_set_up ... ok
+test tests::display_codec_alone ... ok
+test tests::eld_parsing ... ok
+test tests::intel_display_codec_pins_take_their_own_converters ... ok
+test tests::monitor_present_and_eld ... ok
+test tests::no_display_codec_is_said_plainly ... ok
+test tests::rates_shared_or_the_first_alone ... ok
+test tests::sound_setting_from_config_sys ... ok
+test tests::statests_walks_every_codec ... ok
+test tests::alc256_analog_paths ... ok
+
+test result: ok. 15 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.01s
+
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+Mutation checks of crates/hdacodec's host tests (each mutation applied alone, then reverted):
+MUTATION [AUTO ignores a monitor present]: FAILED. 12 passed; 3 failed
+MUTATION [Pin Sense ignored]: FAILED. 11 passed; 4 failed
+MUTATION [digital pins share a converter]: FAILED. 12 passed; 3 failed
+MUTATION [no DigEn on the digital converter]: FAILED. 14 passed; 1 failed
+MUTATION [only the first codec walked (STATESTS)]: FAILED. 8 passed; 7 failed
+MUTATION [infoframe channel count wrong]: FAILED. 14 passed; 1 failed

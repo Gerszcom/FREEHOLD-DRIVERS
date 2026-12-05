@@ -1,0 +1,72 @@
+FREEHOLD validation/hardware/D-404/SUMMARY.txt, as committed there (FREEHOLD D-404, hardware goal item 6):
+
+D-404: HD Audio — every codec, HDMI/DP output and SOUND=AUTO|HDMI|ANALOG (hardware goal item 6)
+
+Built (FREEHOLD-DRIVERS): crates/hdacodec (no_std, forbid(unsafe), no
+dependencies; the walk of every codec STATESTS reports and every widget,
+analog and HDMI/DP paths, Pin Sense and the ELD, DigEn / channel count /
+audio infoframe, the SOUND= choice and the boot-log notes; 15 host tests
+against a model of a Realtek ALC256 + an Intel display codec), HDA.EXE
+1.2.0-1 on it (reads SOUND= from C:\CONFIG.SYS, one log line per codec,
+re-senses display pins before each stream). Release v12 (FREEHOLD-DRIVERS
+bb748d6, built from 6d409d5 against FREEHOLD 61bf4c3 in clean worktrees;
+the other seven zips v11's byte for byte; the root CATALOG.TXT left as the
+owner-signed v10 one). Those two commits say "D-401": the graphics task
+took D-401 to D-403 while this ran; it is D-404.
+FREEHOLD: tools/drivers.pin -> v12 (HDA 1.2.0-1); kernel config.rs leaves
+SOUND= to HDA.EXE; kernel sound.rs: the boot chime's path is taken out of
+its IrqLock before the file is read (the bug below); tools/stream-iso.sh
+--sound AUTO|HDMI|ANALOG; tools/gate.py: stage 9's sndmulti machine
+(three boots: SOUND=AUTO, HDMI, ANALOG), the walk/note/choice checked on
+stage 9 primary/secondary, the hdacodec host tests run from
+sndmulti-auto, stage 9b waits for the restarted driver's own pid, stage
+40's signage ISO built with --sound HDMI and the fallback checked on
+isocd/isoventoy.
+
+Kernel: 1,041,920 -> 1,042,432 bytes.
+
+The -smp 1 boot hang found and fixed (smp1-chime-hang/):
+HDA.EXE 1.2.0 registers a few ms later than 1.1.0, during the boot
+task's load of COMMAND.COM on a one-CPU machine. sound::register played
+the boot chime inside `if let Some(path) = CHIME.lock().take()`, keeping
+the chime's IrqLock (interrupts off) across vfs::read_file(CHIME.WAV);
+the driver's call then spun with interrupts off on a volume lock the
+preempted boot task held: the boot never reached the prompt.
+  stage 5 primary-up before the fix: 3 FAIL of 8 full stage-5 runs
+    (before-fix-*.txt/log); base tree 61bf4c3: 8 of 8 PASS
+    (base-stage-5-runs.txt; there HDA.EXE registers before the shell load).
+  by hand, -smp 1 boots of dist/gate.img to "shell: ... started" within
+    25 s: before the fix 1 of 6 and 3 of 15 hung (by-hand-hang-serial.log:
+    the last line E1000 up, no "takes its device's interrupts" for HDA,
+    no shell); with CHIME=OFF 0 of 15; after the fix 0 of 20.
+  after the fix: stage 5 (all machines) PASS twice on the final tree.
+
+Gates.
+Final tree (origin/main 00cbf10 + this change, dist/ rebuilt) — final3:
+  stage 9 all (primary, secondary, sndmulti-auto/hdmi/analog), stage 5
+  all, stage 1, stage 40 isocd and isoventoy: PASS (every machine)
+origin/main 1a9e449 + this change (the last rebase brought only the
+graphics task's WRITE.EXE caret click, D-403) — final2:
+  stage 9 all: PASS; stage 5 all: PASS (twice); stage 1: PASS;
+  stage 40 isocd, isoventoy: PASS (SOUND=HDMI fallback logged, STREAM
+  heard); stage 8 all (primary, secondary, usb, usbhid): PASS
+origin/main f550af2 + this change incl. the fix (the next rebase brought
+only WRITE.EXE's menus, D-402) — pre-rebase/:
+  stages 5, 9, 1, 4, 13: PASS (all machines); stage 40 all six machines:
+  PASS; stage 16: 27 PASS, primary/secondary/drvdl FAIL exactly as on the
+  base tree (D-212 release number; validation/hardware/D-400/base-a2fc6d1-*),
+  pre-existing.
+Before the chime fix, stages 9, 1, 4, 13, 16 (same three pre-existing
+failures), 40 (all) and 8 (all) also passed; stage 5's primary-up failed
+as above, which led to the fix.
+
+Files: stage-N-gate.log / stage-N-result.json (the final tree's),
+final2/ (origin/main 1a9e449 + this change, stage 8 among them),
+pre-rebase/ (stages 4, 13, 16, 40 all), sndmulti-*-serial.log, stage-9-primary-
+serial.log (the walk, the note, SOUND=AUTO), hdacodec-host-tests.txt,
+stream-iso-isocd.txt / -isoventoy.txt, smp1-chime-hang/.
+FREEHOLD-DRIVERS: evidence/D-404-host-tests.txt (with mutation checks),
+evidence/v12-build.txt, evidence/D-404-freehold.txt (this file).
+
+Not provable in QEMU (no display codec): HDMI/DP on the M70q Gen 3 —
+HARDWARE-DEV.md "Pending owner hardware validation", D-404.

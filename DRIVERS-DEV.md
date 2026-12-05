@@ -80,6 +80,31 @@ commit. Only the catalog's signature may be left waiting on the owner.
 
 ## Where things stand
 
+- 2026-12-05 (FREEHOLD's hardware task, goal item 6; FREEHOLD D-404):
+  **`HDA.EXE` 1.2.0-1: every codec on the link and every widget, HDMI/DP
+  pins of a display codec, `SOUND=AUTO|HDMI|ANALOG`** (release `v12`,
+  built from `6d409d5` against FREEHOLD `61bf4c3`, committed as
+  `bb748d6`; the other seven zips v11's byte for byte;
+  `evidence/v12-build.txt`). Its logic is the new `crates/hdacodec`: the
+  walk of every codec STATESTS reports (the M70q Gen 3's link carries a
+  Realtek ALC256 and Intel's display codec), the analog paths as before,
+  HDMI/DP pins to a digital converter each with Pin Sense and the ELD, the
+  digital set-up (DigEn, channel count, the audio infoframe through the DIP
+  verbs), the choice (AUTO: HDMI/DP with a monitor present, else analog),
+  and the boot-log notes (no display codec; no monitor sensed). HDA.EXE
+  reads `SOUND=` from `C:\CONFIG.SYS` itself (FREEHOLD's kernel skips the
+  key), senses the display pins again before each stream. 15 host tests
+  against a model of the ALC256 and an Intel display codec (`cargo test
+  -p hdacodec --target x86_64-unknown-linux-gnu`; mutation checks in
+  `evidence/D-404-host-tests.txt`); FREEHOLD stage 9 `sndmulti` (two
+  QEMU codecs on one link, SOUND=AUTO/HDMI/ANALOG) and stage 40 (the
+  signage ISO with `--sound HDMI`). **The online `CATALOG.TXT` is still
+  v10's, the owner's signed one**: only `releases/v12/` was copied from the
+  clean worktree's `cargo drivers release 12`. QEMU has no display codec:
+  HDMI on the M70q is pending the owner's run (FREEHOLD HARDWARE-DEV.md).
+  (The code and release commits, `6d409d5` and `bb748d6`, say "D-401":
+  FREEHOLD's graphics task took D-401 to D-403 meanwhile; it is D-404.)
+
 - 2026-12-04 (FREEHOLD's hardware task, goal item 5; FREEHOLD D-400):
   **`I219.EXE` 1.0.0-1, the Intel PCH LAN (I217/I218/I219), and
   `E1000.EXE` 1.3.0-1 on the new shared crate `crates/pro1000`** (release
@@ -612,15 +637,17 @@ commit. Only the catalog's signature may be left waiting on the owner.
 
 ## Waiting on the owner
 
-- Make release v11's catalog the online one and sign it: `CATALOG.TXT` at
-  the top of this repository is v10's with your signature (`CATALOG.SIG`,
-  committed in `edc14a1`); v11 adds `I219.EXE` 1.0.0-1 (63 lines) and
-  `E1000.EXE` 1.3.0-1. In a checkout of this repository: `cargo drivers
-  current 11` (rewrites `CATALOG.TXT` with addresses into `releases/v11/`
-  and removes the old signature), then the two `openssl` lines it prints
-  (sign, verify against RELEASE.KEY), commit, push. Until then machines
-  online see v10's catalog; images built by FREEHOLD carry v11's drivers
-  from its pin regardless.
+- Make release v12's catalog the online one and sign it (it carries
+  v11's changes too, so v11 needs no signature of its own): `CATALOG.TXT`
+  at the top of this repository is v10's with your signature
+  (`CATALOG.SIG`, committed in `edc14a1`); v11 added `I219.EXE` 1.0.0-1
+  (63 lines) and `E1000.EXE` 1.3.0-1, v12 adds `HDA.EXE` 1.2.0-1 (every
+  codec, HDMI/DP, `SOUND=`). In a checkout of this repository: `cargo
+  drivers current 12` (rewrites `CATALOG.TXT` with addresses into
+  `releases/v12/` and removes the old signature), then the two `openssl`
+  lines it prints (sign, verify against RELEASE.KEY), commit, push. Until
+  then machines online see v10's catalog; images built by FREEHOLD carry
+  v12's drivers from its pin regardless.
   Answer:
 
 ## Session log
@@ -645,3 +672,4 @@ commit. Only the catalog's signature may be left waiting on the owner.
 - 2026-11-17 run 15: took the lock while run 14 was landing step 1 and dropped its own copy of it; D-254 step 1b — the built-in virtio-blk removed, the archive optional at compile time (D-283); gates 1/4/5/9/16 pass; found the bridge costs ~1.5–2.5 s of TCG boot on the secondary machine — next: make its round trip cheaper, then NVMe.
 - 2026-11-17 run 16: the block bridge's round trip halved — one CPU woken instead of all, halt_for_wake, per-disk request counters in DRIVERS and the boot log (D-286); gates 1/4/5/8/9/16 pass; found stage 3's XCOPY still slow through the bridge — next: VIRTBLK.EXE polls before it sleeps.
 - 2026-12-04 (hardware task, FREEHOLD D-400): I219.EXE (Intel PCH LAN, I217/I218/I219) and E1000.EXE 1.3.0 on crates/pro1000 (host-tested PCH sequences), release v11; the online catalog left v10's signed one, v11's waiting for the owner's signature.
+- 2026-12-05 (hardware task, FREEHOLD D-404): HDA.EXE 1.2.0 on crates/hdacodec (every codec and widget, HDMI/DP pins with Pin Sense/ELD/infoframe, SOUND=AUTO|HDMI|ANALOG; 15 host tests), release v12; the online catalog left v10's signed one, v12's waiting for the owner's signature.
