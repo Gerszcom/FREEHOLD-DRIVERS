@@ -1,0 +1,47 @@
+Hardware goal item 5 (FREEHOLD D-400): host tests of crates/pro1000 — the PCH LAN's MDIO, semaphore, ULP-exit, interconnect and reset sequences against the register model (crates/pro1000/src/model.rs), timeouts and failures included.
+Command: cargo test -p pro1000 --target x86_64-unknown-linux-gnu -- --nocapture   (2026-12-04T23:56Z, FREEHOLD-DRIVERS 4f9d374, rustc 1.97.0 (2d8144b78 2026-07-07))
+
+
+running 21 tests
+test tests::bring_up_cold_board ... PHY 01540ab0, ME firmware absent, ULP not set, interconnect PCIe-based (SMBus not forced), K1 on, PHY reset done, NVM loaded
+ok
+test tests::dead_phy_is_reported ... ok
+test tests::every_id_is_unique_and_named ... ok
+test tests::k1_reported_as_configured ... ok
+test tests::lanphypc_without_lpcd_waits_the_whole_time ... ok
+test tests::mac_reset_that_never_ends ... ok
+test tests::mdic_never_ready_times_out_in_bounded_time ... ok
+test tests::mdic_no_phy_is_an_error ... ok
+test tests::mdic_read_write_and_pages ... ok
+test tests::phy_reset_blocked_by_the_firmware ... ok
+test tests::phy_that_does_not_come_back_from_reset ... ok
+test tests::rar0_without_an_address ... ok
+test tests::semaphore_denied_by_the_firmware_times_out ... ok
+test tests::semaphore_denied_during_bring_up ... ok
+test tests::semaphore_held_by_another_agent_is_busy ... ok
+test tests::semaphore_waits_for_the_firmware ... ok
+test tests::stale_semaphore_from_an_earlier_run ... ok
+test tests::ulp_firmware_never_answers ... ok
+test tests::ulp_left_by_the_firmware ... PHY 01540ab0, ME firmware present, ULP left by the firmware, interconnect PCIe-based (SMBus unforced), K1 on, PHY reset done, NVM loaded
+ok
+test tests::ulp_left_by_the_host_through_lanphypc ... PHY 01540ab0, ME firmware absent, ULP left by the host, PHY power-cycled (LANPHYPC, LPCD), interconnect PCIe-based (SMBus unforced), K1 on, PHY reset done, NVM loaded
+ok
+test tests::ulp_with_firmware_that_left_the_phy_unreachable ... ok
+
+test result: ok. 21 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.08s
+
+   Doc-tests pro1000
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+
+
+Mutation checks (each made by hand to crates/pro1000/src/pch.rs, the tests run, the change undone):
+  LANPHYPC held low 5 us instead of 50 (below the manuals' 10 us)  -> 4 tests FAIL (dead_phy_is_reported, lanphypc_without_lpcd_..., ulp_left_by_the_host_..., ulp_with_firmware_that_left_...)
+  SMBus not forced before the LANPHYPC cycle                       -> dead_phy_is_reported FAILS (violation recorded)
+  ULP configuration cleared but never committed (no START)          -> ulp_left_by_the_host_through_lanphypc FAILS
+  H2ME.ENFORCE_SETTINGS left set after the firmware's ULP exit     -> ulp_left_by_the_firmware, ulp_firmware_never_answers FAIL
+  PHY reset done although FWSM.RSPCIPHY is clear                   -> phy_reset_blocked_by_the_firmware FAILS
+
+cargo clippy -p pro1000 -p i219 -p e1000 (UEFI target) and cargo clippy -p pro1000 --tests (host): no warnings.

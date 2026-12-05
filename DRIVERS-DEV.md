@@ -80,6 +80,34 @@ commit. Only the catalog's signature may be left waiting on the owner.
 
 ## Where things stand
 
+- 2026-12-04 (FREEHOLD's hardware task, goal item 5; FREEHOLD D-400):
+  **`I219.EXE` 1.0.0-1, the Intel PCH LAN (I217/I218/I219), and
+  `E1000.EXE` 1.3.0-1 on the new shared crate `crates/pro1000`** (release
+  `v11`, built from `4f9d374` against FREEHOLD `a2fc6d1`, committed as
+  `aaee14b`; the other six zips v10's byte for byte;
+  `evidence/v11-build.txt`). The crate holds E1000's rings and MAC set-up
+  (moved, the 1.2.0 sequence unchanged), MDIO through MDIC, and the PCH
+  LAN's bring-up: the MDIO semaphore (EXTCNF_CTRL.SWFLAG; FWSM's FW_VALID,
+  RSPCIPHY, ULP_CFG_DONE), ULP exit (by the ME through H2ME, else a
+  LANPHYPC power cycle with SMBus forced; the PHY's ULP configuration,
+  page 779 reg 16, cleared and committed), SMBus unforced on both sides,
+  K1 reported, MAC reset + NVM load (RAR0), PHY reset where allowed,
+  autonegotiation; I219.EXE then waits up to 4 s for the link before it
+  registers, so AUTOEXEC.BAT's DHCP finds it up. 21 host tests against a register model
+  (`cargo test -p pro1000 --target x86_64-unknown-linux-gnu`; mutation
+  checks in `evidence/D-400-host-tests.txt`). 63 device IDs from the PCI
+  ID Repository (+550C/550D). On QEMU's 82574L (a gate-only catalog line)
+  I219.EXE runs the shared path end to end: FREEHOLD stage 16
+  `e1000e-i219`. **The online `CATALOG.TXT` is still v10's, the owner's
+  signed one**: `cargo drivers release 11` (run in a clean worktree)
+  rewrites it and removes `CATALOG.SIG`; only `releases/v11/` was
+  copied here, so v11 reaches machines online only once the owner makes
+  it current and signs it (Waiting on the owner). The PCH
+  LAN register bits were written from Intel's manuals as known: the PDFs
+  could not be fetched from the sandbox (proxy refused intel.com's CDN),
+  so the real M70q run is the check (FREEHOLD HARDWARE-DEV.md, Pending
+  owner hardware validation).
+
 - 2026-11-17 (run 16): **The block bridge's round trip halved (FREEHOLD
   D-286) — Next 1, kernel side.** Counted first: each bridged disk now
   keeps its requests and where their time goes (`to the driver`, `in it`,
@@ -584,15 +612,15 @@ commit. Only the catalog's signature may be left waiting on the owner.
 
 ## Waiting on the owner
 
-- Sign the online driver catalog, `CATALOG.TXT` at the top of this
-  repository (now release v10's, addresses into `releases/v10/`; its
-  lines are v9's: VIRTBLK, a boot driver, is not in it); machines read
-  it with `DRIVERS /UPDATE` and at boot (FREEHOLD D-219) and refuse it
-  unsigned. In a checkout of this repository, `cargo drivers sign` prints
-  the exact lines (two `openssl` lines — sign, then verify against
-  RELEASE.KEY — and the commit); they paste as is into PowerShell or cmd.
-  Nothing else is blocked on it; for real machines to check it, your
-  `RELEASE.KEY` must also be in FREEHOLD's `system/FREEHOLD/` (D-212).
+- Make release v11's catalog the online one and sign it: `CATALOG.TXT` at
+  the top of this repository is v10's with your signature (`CATALOG.SIG`,
+  committed in `edc14a1`); v11 adds `I219.EXE` 1.0.0-1 (63 lines) and
+  `E1000.EXE` 1.3.0-1. In a checkout of this repository: `cargo drivers
+  current 11` (rewrites `CATALOG.TXT` with addresses into `releases/v11/`
+  and removes the old signature), then the two `openssl` lines it prints
+  (sign, verify against RELEASE.KEY), commit, push. Until then machines
+  online see v10's catalog; images built by FREEHOLD carry v11's drivers
+  from its pin regardless.
   Answer:
 
 ## Session log
@@ -616,3 +644,4 @@ commit. Only the catalog's signature may be left waiting on the owner.
 - 2026-11-17 run 14: D-254 step 1 — the block bridge (DRIVER_BLOCK) and VIRTBLK.EXE, the first boot driver, carried inside the kernel file, restarted if it ends, release v10 (D-280); gates 1/4/5/16 pass; next: remove the built-in virtio-blk.
 - 2026-11-17 run 15: took the lock while run 14 was landing step 1 and dropped its own copy of it; D-254 step 1b — the built-in virtio-blk removed, the archive optional at compile time (D-283); gates 1/4/5/9/16 pass; found the bridge costs ~1.5–2.5 s of TCG boot on the secondary machine — next: make its round trip cheaper, then NVMe.
 - 2026-11-17 run 16: the block bridge's round trip halved — one CPU woken instead of all, halt_for_wake, per-disk request counters in DRIVERS and the boot log (D-286); gates 1/4/5/8/9/16 pass; found stage 3's XCOPY still slow through the bridge — next: VIRTBLK.EXE polls before it sleeps.
+- 2026-12-04 (hardware task, FREEHOLD D-400): I219.EXE (Intel PCH LAN, I217/I218/I219) and E1000.EXE 1.3.0 on crates/pro1000 (host-tested PCH sequences), release v11; the online catalog left v10's signed one, v11's waiting for the owner's signature.

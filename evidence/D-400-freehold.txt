@@ -1,0 +1,67 @@
+FREEHOLD validation/hardware/D-400/SUMMARY.txt, as committed there (FREEHOLD D-400, hardware goal item 5):
+
+D-400: the Intel PCH LAN (I217/I218/I219) driver, I219.EXE (hardware goal item 5)
+
+Built (FREEHOLD-DRIVERS): crates/pro1000 (the shared 8254x rings and MAC
+set-up moved from E1000.EXE; MDIO through MDIC; the PCH LAN's semaphore,
+ULP exit, interconnect, resets and link), drivers/i219 (I219.EXE 1.0.0-1,
+63 device IDs), E1000.EXE 1.3.0-1 on the crate (its EXE byte-identical
+between the two v11 builds; its card sequence 1.2.0's). Release v11
+(FREEHOLD-DRIVERS aaee14b, built from 4f9d374 against FREEHOLD a2fc6d1).
+FREEHOLD: tools/drivers.pin -> v11 (E1000 1.3.0-1, I219 1.0.0-1, the rest
+v10's zips), system/DRIVERS/CATALOG.TXT lists the 63 IDs for I219.EXE,
+tools/gate.py: stage 16 machine e1000e-i219, catalog_driver_for (the
+kernel's catalog rule on the host), i219_on_image (image and ISO), stage
+40's ISO checks.
+
+Kernel: 1,041,920 bytes before and after (no kernel change).
+
+Gates. Round 1 (dist/ built from this change on 12e6e32 + the dev pin of
+v11's first build, whose E1000.EXE is byte-identical to the final one and
+whose I219.EXE lacked only the 4 s link wait of the PCH LAN path):
+  stage 40 (primary, -boot, -app, -tailnet, isocd, isoventoy)  PASS  stage-40-gate.log
+  stage 16 (all 29 machines)                                  26 PASS, 4 FAIL  stage-16-gate.log
+     e1000e-i219 PASS (new); rtl, e1000u, e1000e, intxa, intxb, vnetm,
+     secondary-vblk, usbdl, setup, usbcd, ventoy, ventoymem, disks,
+     reinstall, installed, claim, install, dualboot, bootentry, replace,
+     mbr, mbrreplace, verify, primary-keyb, primary-region PASS.
+     primary, secondary, drvdl FAIL: pre-existing (the D-212 release
+       number GRAPHICS-DEV.md records): the same machines on the base
+       tree's catalog, pin and gate.py (a2fc6d1's files; dist rebuilt)
+       fail identically: base-a2fc6d1-stage-16-{primary,secondary,drvdl}-gate.log
+       ("the image is a development build, release 0: ... NUMBER=1";
+       drvdl "FREEHOLD is up to date (release 1)").
+     cdrom FAIL: QEMU itself exited with SIGSEGV (code -11) mid-install;
+       passes on the base tree (base-...-cdrom-gate.log) and on this
+       change's final build (final-stage-16-cdrom-gate.log).
+  stage 1                                                    PASS  stage-1-gate.log
+  stage 4                                                    PASS  stage-4-gate.log
+  stage 5                                                    PASS  stage-5-gate.log
+  stage 9                                                    PASS  stage-9-gate.log
+  stage 8 (primary, secondary, usb, usbhid)                  PASS  stage-8-gate.log
+Final round (rebased onto origin/main 389721b, dist/ rebuilt, final v11 pin):
+  stage 16 e1000e-i219   PASS  final-stage-16-e1000e-i219-gate.log (+ e1000e-i219-serial.log)
+     I219.EXE on QEMU's 82574L: MDIO semaphore taken and released, PHY
+     01410cb1 at MDIO address 1, autonegotiation restarted (BMCR 1140);
+     MAC 52:54:00:12:34:56, MSI-X; DHCP 10.0.2.15, ping, 1 MiB twice
+     (458 interrupts, 681 wake-ups), idle 10 s: no interrupt, 10
+     wake-ups; KILL, DRIVERS /START. The shipped image: I219.EXE as
+     pinned, the catalog gives all 63 IDs to it, 8086:10d3 to E1000.EXE.
+  stage 16 e1000e        PASS  (E1000.EXE 1.3.0-1, MSI-X)
+  stage 16 e1000u        PASS  (E1000.EXE 1.3.0-1, INTx)
+  stage 16 cdrom         PASS
+  stage 1                PASS
+  stage 40 isocd         PASS  final-stage-40-isocd-gate.log, stream-iso-isocd.txt
+  stage 40 isoventoy     PASS  final-stage-40-isoventoy-gate.log, stream-iso-isoventoy.txt
+     the signage ISO's C:\DRIVERS read back: I219.EXE as pinned, its
+     catalog starts it for all 63 IDs by the kernel's rule; booted, DIR
+     C:\DRIVERS shows I219.EXE; STREAM plays as in D-397.
+dev-stage-16-e1000e-i219-first-pass.log: the first full pass of the new
+machine during development (pre-release v11 build).
+
+Host tests (FREEHOLD-DRIVERS evidence/D-400-host-tests.txt): 21 tests of
+crates/pro1000 against the PCH LAN register model, PASS; mutation checks
+listed there.
+
+Not proven here (QEMU has no PCH LAN): the PCH LAN sequence on silicon.
+See HARDWARE-DEV.md "Pending owner hardware validation" (D-400).
