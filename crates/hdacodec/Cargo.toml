@@ -1,0 +1,25 @@
+# HD Audio codec logic for HDA.EXE: the walk of every codec on the link and
+# every widget in its audio function group, the paths from output pins to
+# converters (analog line out, speaker and headphones; HDMI and DisplayPort
+# pins of a display codec), Pin Sense and the ELD (is a monitor there?), the
+# digital converter and HDMI/DP audio infoframe set-up, and CONFIG.SYS's
+# SOUND=AUTO|HDMI|ANALOG choice. Written clean-room from Intel's High
+# Definition Audio Specification 1.0a and the codecs' public datasheets
+# (see src/lib.rs).
+#
+# no_std (alloc), #![forbid(unsafe_code)], no dependencies: every codec
+# verb goes through the crate's `Link` trait, which HDA.EXE implements over
+# its command rings and the host tests over a model of a Realtek ALC256 and
+# an Intel display codec (`cargo test -p hdacodec --target
+# x86_64-unknown-linux-gnu`, or any host tuple).
+
+[package]
+name = "hdacodec"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+name = "hdacodec"
+path = "src/lib.rs"

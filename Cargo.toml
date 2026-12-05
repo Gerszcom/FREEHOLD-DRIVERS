@@ -27,6 +27,7 @@ members = [
     "drivers/i219",
     "crates/freehold-rtx",
     "crates/pro1000",
+    "crates/hdacodec",
     "tools/drvtool",
 ]
 # A plain `cargo build` builds the drivers (for the UEFI target, as set in

@@ -10,13 +10,25 @@
 //! As the built-in did (D-085, D-103): the controller is stopped, reset and
 //! given its command and response rings (CORB and RIRB, up to 256 entries),
 //! with the immediate command registers as the fallback; every response is
-//! acknowledged. For the first codec with an audio function group it reads
-//! each widget, follows every connected line-out, speaker and headphone pin
-//! through selectors and mixers to an analog output converter, selects the
-//! connection, unmutes the amplifiers at 0 dB, enables the pin (headphone
-//! drive, EAPD) and powers the widgets on. One output stream (tag 1) feeds
-//! every converter on those paths: 16-bit stereo at 48 kHz when they all
-//! offer it, else 44.1 kHz, else the highest rate they share.
+//! acknowledged. Since 1.2.0 (FREEHOLD D-401, hardware goal item 6) it walks
+//! every codec STATESTS reports — on a PC the analog codec (e.g. a Realtek
+//! ALC256) and the display codec (Intel's, for HDMI/DP) share the link —
+//! and every widget of each one's audio function group (`crates/hdacodec`,
+//! host-tested): analog line-out, speaker and headphone pins followed
+//! through selectors and mixers to an analog converter; HDMI/DisplayPort
+//! pins to a digital converter each, with Pin Sense (monitor present) and
+//! the ELD (its name, HDMI or DP). `CONFIG.SYS`'s `SOUND=AUTO|HDMI|ANALOG`
+//! (read from C:\CONFIG.SYS here; AUTO without a line) chooses: AUTO plays
+//! on HDMI/DP when a monitor is present on a display pin, else analog;
+//! HDMI on the display pins whenever there are some (analog without);
+//! ANALOG on the analog outputs. Without a display codec the boot log says
+//! so plainly. The chosen paths are set up: connections selected,
+//! amplifiers unmuted at 0 dB, pins enabled (headphone drive, EAPD),
+//! widgets powered; a digital converter gets DigEn and a channel count of
+//! two, its pin the audio infoframe. One output stream (tag 1) feeds every
+//! chosen converter: 16-bit stereo at 48 kHz when they all offer it, else
+//! 44.1 kHz, else the highest rate they share. Before each stream the
+//! display pins are sensed again, so a TV switched on after boot is taken.
 //!
 //! Idle, it holds one page of DMA memory — CORB (1 KiB), RIRB (2 KiB) and
 //! the stream's buffer descriptor list (at 3 KiB) — and sleeps in the
@@ -40,11 +52,11 @@ extern crate alloc;
 
 use alloc::format;
 use alloc::string::String;
-use alloc::vec;
 use alloc::vec::Vec;
 
 use freehold_rt::driver::{self, Bar0, Dma, SoundRing};
 use freehold_rt::{println, thread, Psp};
+use hdacodec::{format_for, Codec, Link, Output, Plan, Sound};
 
 freehold_rt::program!(main);
 
@@ -83,33 +95,6 @@ const SD_FMT: u32 = 0x12;
 const SD_BDPL: u32 = 0x18;
 const SD_BDPU: u32 = 0x1C;
 
-// Codec verbs and parameters.
-const GET_PARAM: u32 = 0xF00;
-const GET_CONN_LIST: u32 = 0xF02;
-const GET_CONFIG_DEFAULT: u32 = 0xF1C;
-const GET_POWER_STATE: u32 = 0xF05;
-const SET_CONN_SELECT: u32 = 0x701;
-const SET_POWER_STATE: u32 = 0x705;
-const SET_STREAM: u32 = 0x706;
-const SET_PIN_CONTROL: u32 = 0x707;
-const SET_EAPD: u32 = 0x70C;
-const SET_FORMAT: u32 = 0x2; // 4-bit verb, 16-bit payload
-const SET_AMP: u32 = 0x3; // 4-bit verb, 16-bit payload
-const P_VENDOR: u32 = 0x00;
-const P_NODES: u32 = 0x04;
-const P_FG_TYPE: u32 = 0x05;
-const P_WIDGET_CAPS: u32 = 0x09;
-const P_PCM: u32 = 0x0A;
-const P_PIN_CAPS: u32 = 0x0C;
-const P_IN_AMP: u32 = 0x0D;
-const P_CONN_LEN: u32 = 0x0E;
-const P_OUT_AMP: u32 = 0x12;
-
-const KIND_OUTPUT: u32 = 0;
-const KIND_MIXER: u32 = 2;
-const KIND_SELECTOR: u32 = 3;
-const KIND_PIN: u32 = 4;
-
 /// The stream tag the output stream and its converters share.
 const STREAM_TAG: u8 = 1;
 /// Where the rings and the descriptor list sit in the driver's one page.
@@ -135,32 +120,6 @@ const SD_STS_ALL: u8 = 0x1C;
 /// How long one wait for something to play lasts before it is asked again.
 const WAIT_MS: u64 = 1000;
 
-/// The rates a codec may offer, in the order of its PCM capability bits;
-/// with each the format register's base (44.1 kHz or 48 kHz), multiplier
-/// and divisor fields.
-const RATES: [(u32, u16, u16, u16); 9] = [
-    (8000, 0, 0, 5),
-    (11025, 1, 0, 3),
-    (16000, 0, 0, 2),
-    (22050, 1, 0, 1),
-    (32000, 0, 1, 2),
-    (44100, 1, 0, 0),
-    (48000, 0, 0, 0),
-    (88200, 1, 1, 0),
-    (96000, 0, 1, 0),
-];
-
-struct Widget {
-    nid: u8,
-    kind: u32,
-    caps: u32,
-    conns: Vec<u8>,
-    pin_caps: u32,
-    config: u32,
-    in_amp: u32,
-    out_amp: u32,
-}
-
 struct Hda {
     regs: Bar0,
     /// CORB, RIRB and the buffer descriptor list.
@@ -169,11 +128,12 @@ struct Hda {
     rirb_entries: u16,
     rirb_read: u16,
     immediate: bool,
-    codec: u8,
-    codec_id: u32,
-    dacs: Vec<u8>,
-    outputs: Vec<&'static str>,
-    rates: u32,
+    /// Every codec on the link (STATESTS), read.
+    codecs: Vec<Codec>,
+    /// CONFIG.SYS's SOUND= and what it chose: the outputs fed (codec
+    /// index, output index).
+    sound: Sound,
+    plan: Plan,
     /// The first output stream descriptor's registers, and its index
     /// (input streams come first).
     sd: u32,
@@ -209,9 +169,9 @@ fn wait_for(ms: u64, mut done: impl FnMut() -> bool) -> bool {
 }
 
 impl Hda {
-    /// Send one verb and return the codec's answer.
-    fn command(&mut self, nid: u8, verb: u32) -> Option<u32> {
-        let word = (u32::from(self.codec) << 28) | (u32::from(nid) << 20) | (verb & 0xF_FFFF);
+    /// Send one verb to the codec at `codec` and return its answer.
+    fn command(&mut self, codec: u8, nid: u8, verb: u32) -> Option<u32> {
+        let word = (u32::from(codec) << 28) | (u32::from(nid) << 20) | (verb & 0xF_FFFF);
         if self.immediate {
             return self.command_immediate(word);
         }
@@ -254,98 +214,59 @@ impl Hda {
         Some(regs.read32(IRII))
     }
 
-    fn param(&mut self, nid: u8, p: u32) -> u32 {
-        self.command(nid, (GET_PARAM << 8) | p).unwrap_or(0)
+    /// The outputs the plan feeds, as (codec address, output).
+    fn fed(&self) -> Vec<(u8, Output)> {
+        self.plan
+            .picks
+            .iter()
+            .map(|&(ci, oi)| (self.codecs[ci].addr, self.codecs[ci].outputs[oi].clone()))
+            .collect()
     }
 
-    fn verb12(&mut self, nid: u8, verb: u32, payload: u8) {
-        let _ = self.command(nid, (verb << 8) | u32::from(payload));
-    }
-
-    fn verb4(&mut self, nid: u8, verb: u32, payload: u16) {
-        let _ = self.command(nid, (verb << 16) | u32::from(payload));
-    }
-
-    fn connections(&mut self, nid: u8) -> Vec<u8> {
-        let len = self.param(nid, P_CONN_LEN);
-        let count = (len & 0x7F) as usize;
-        let long = len & 0x80 != 0;
-        let per = if long { 2 } else { 4 };
-        let mut out: Vec<u8> = Vec::new();
-        let mut i = 0;
-        while i < count {
-            let word = self
-                .command(nid, (GET_CONN_LIST << 8) | i as u32)
-                .unwrap_or(0);
-            for j in 0..per {
-                if i + j >= count {
-                    break;
-                }
-                let (entry, range) = if long {
-                    let e = (word >> (16 * j)) & 0xFFFF;
-                    ((e & 0x7FFF) as u8, e & 0x8000 != 0)
-                } else {
-                    let e = (word >> (8 * j)) & 0xFF;
-                    ((e & 0x7F) as u8, e & 0x80 != 0)
-                };
-                match (range, out.last().copied()) {
-                    (true, Some(prev)) if entry > prev => out.extend(prev + 1..=entry),
-                    _ => out.push(entry),
-                }
-            }
-            i += per;
-        }
-        out
-    }
-}
-
-/// The 0 dB step of an amplifier, unmuted.
-fn amp_0db(caps: u32) -> u16 {
-    (caps & 0x7F) as u16
-}
-
-fn pin_name(config: u32) -> &'static str {
-    match (config >> 20) & 0xF {
-        0 => "line out",
-        1 => "speaker",
-        2 => "headphones",
-        _ => "output",
-    }
-}
-
-/// From a pin down to an output converter: the widgets on the way, each
-/// with the index of the connection taken (the converter's is unused).
-fn path_to_dac(
-    widgets: &[Widget],
-    nid: u8,
-    depth: usize,
-    seen: &mut Vec<u8>,
-) -> Option<Vec<(u8, usize)>> {
-    let w = widgets.iter().find(|w| w.nid == nid)?;
-    if w.kind == KIND_OUTPUT {
-        // Analog converters only (bit 9: digital).
-        return (w.caps & (1 << 9) == 0).then(|| vec![(nid, 0)]);
-    }
-    if depth > 6 || seen.contains(&nid) {
-        return None;
-    }
-    if !(w.kind == KIND_PIN || w.kind == KIND_MIXER || w.kind == KIND_SELECTOR) {
-        return None;
-    }
-    seen.push(nid);
-    for (i, &next) in w.conns.iter().enumerate() {
-        if let Some(mut rest) = path_to_dac(widgets, next, depth + 1, seen) {
-            rest.insert(0, (nid, i));
-            return Some(rest);
+    /// Set up the paths of the plan's outputs.
+    fn prepare_plan(&mut self) {
+        for &(ci, oi) in &self.plan.picks.clone() {
+            let codec = self.codecs[ci].clone();
+            hdacodec::prepare(self, &codec, &codec.outputs[oi]);
         }
     }
-    None
+
+    /// Before a stream starts: sense the pins again and choose again, so
+    /// a monitor plugged in (or a TV switched on) since is taken, or one
+    /// gone is left, when its converters can play at the mixing rate.
+    fn choose_again(&mut self) {
+        let mut codecs = core::mem::take(&mut self.codecs);
+        for c in codecs.iter_mut().filter(|c| c.display()) {
+            hdacodec::sense(self, c);
+        }
+        self.codecs = codecs;
+        let Some(plan) = hdacodec::choose(self.sound, &self.codecs) else {
+            return;
+        };
+        if plan.picks == self.plan.picks {
+            return;
+        }
+        let rates = plan
+            .picks
+            .iter()
+            .fold(0x1FF, |m, &(ci, oi)| m & self.codecs[ci].outputs[oi].rates);
+        if !hdacodec::offers(rates, self.mix_rate) {
+            return;
+        }
+        println!("HDA: SOUND={}: now {}", self.sound.name(), plan.why);
+        self.plan = plan;
+        self.prepare_plan();
+    }
 }
 
-/// The format register's value for `rate`, 16-bit stereo.
-fn format_for(rate: u32) -> Option<u16> {
-    let &(_, base44, mult, div) = RATES.iter().find(|r| r.0 == rate)?;
-    Some((base44 << 14) | (mult << 11) | (div << 8) | (1 << 4) | 1)
+impl Link for Hda {
+    fn verb(&mut self, codec: u8, nid: u8, verb: u32) -> Option<u32> {
+        self.command(codec, nid, verb)
+    }
+
+    fn wait_us(&mut self, us: u32) {
+        delay_us(u64::from(us));
+    }
 }
 
 /// How many buffer descriptors the ring is played in: pieces of about
@@ -376,7 +297,7 @@ fn pick_ring_size(regs: &Bar0, reg: u32) -> u16 {
 
 /// Reset the controller, give it its rings and find a codec with an
 /// output. `Err` says why not.
-fn start(name: &str) -> Result<Hda, String> {
+fn start(name: &str, vendor: u16, sound: Sound, bad_value: Option<String>) -> Result<Hda, String> {
     let regs = Bar0::map(0).ok_or_else(|| format!("{name}: cannot map its registers (BAR 0)"))?;
     let page = Dma::alloc(4096).ok_or_else(|| format!("{name}: no DMA memory"))?;
     let gcap = regs.read16(GCAP);
@@ -404,9 +325,9 @@ fn start(name: &str) -> Result<Hda, String> {
         return Err(format!("{name} did not leave reset"));
     }
     // Codecs announce themselves within 521 us of the reset ending: wait
-    // for the first, then a little for any others.
+    // for the first, then 1 ms for any others.
     wait_for(2, || regs.read16(STATESTS) & 0x7FFF != 0);
-    delay_us(100);
+    delay_us(1000);
     let present = regs.read16(STATESTS);
     regs.write16(STATESTS, present);
 
@@ -440,185 +361,57 @@ fn start(name: &str) -> Result<Hda, String> {
         rirb_entries,
         rirb_read: 0,
         immediate: false,
-        codec: 0,
-        codec_id: 0,
-        dacs: Vec::new(),
-        outputs: Vec::new(),
-        rates: 0,
+        codecs: Vec::new(),
+        sound,
+        plan: Plan {
+            digital: false,
+            picks: Vec::new(),
+            rate: 0,
+            why: String::new(),
+        },
         sd: SD_BASE + iss * SD_SIZE,
         sd_index: iss,
         mix_rate: 0,
         irq: false,
     };
-    for codec in 0..15u8 {
-        if present & (1 << codec) == 0 {
-            continue;
-        }
-        hda.codec = codec;
-        if hda.command(0, (GET_PARAM << 8) | P_VENDOR).is_none() && !hda.immediate {
+    // Every codec on the link, not just the first: on a PC the analog
+    // codec and the display codec (HDMI/DP) share it.
+    for addr in hdacodec::present(present) {
+        if hda.command(addr, 0, 0xF0000).is_none() && !hda.immediate {
             // No answer through the rings: try the immediate interface.
             hda.immediate = true;
         }
-        if setup_codec(&mut hda) {
-            return Ok(hda);
+        match hdacodec::read_codec(&mut hda, addr) {
+            Some(codec) => {
+                println!("HDA: {}", codec.summary());
+                hda.codecs.push(codec);
+            }
+            None => println!("HDA: codec {addr}: no audio function group"),
         }
     }
-    hda.regs.write8(CORBCTL, 0);
-    hda.regs.write8(RIRBCTL, 0);
-    Err(format!("{name}: no codec with an output"))
-}
-
-/// Find the audio function group, its widgets and the paths from its
-/// output pins to converters; set those paths up. False if there is none.
-fn setup_codec(h: &mut Hda) -> bool {
-    h.codec_id = h.param(0, P_VENDOR);
-    let nodes = h.param(0, P_NODES);
-    let (first, count) = (((nodes >> 16) & 0xFF) as u8, (nodes & 0xFF) as u8);
-    let Some(afg) =
-        (first..first.saturating_add(count)).find(|&n| h.param(n, P_FG_TYPE) & 0xFF == 1)
-    else {
-        return false;
+    if let Some(note) = hdacodec::display_note(&hda.codecs, vendor) {
+        println!("HDA: {note}");
+    }
+    if let Some(value) = bad_value {
+        println!("HDA: SOUND={value} is not AUTO, HDMI or ANALOG; AUTO used");
+    }
+    let Some(plan) = hdacodec::choose(sound, &hda.codecs) else {
+        hda.regs.write8(CORBCTL, 0);
+        hda.regs.write8(RIRBCTL, 0);
+        return Err(format!("{name}: no codec with an output"));
     };
-    h.verb12(afg, SET_POWER_STATE, 0);
-    // Up to 10 ms to reach D0: polled, not slept through (D-103). A codec
-    // that does not answer the question is taken to be up.
-    let t0 = now_ns();
-    while now_ns() - t0 < 10_000_000 {
-        match h.command(afg, GET_POWER_STATE << 8) {
-            Some(r) if (r >> 4) & 0xF != 0 => core::hint::spin_loop(),
-            _ => break,
-        }
-    }
-    let default_out = h.param(afg, P_OUT_AMP);
-    let default_in = h.param(afg, P_IN_AMP);
-    let default_pcm = h.param(afg, P_PCM);
-    let nodes = h.param(afg, P_NODES);
-    let (first, count) = (((nodes >> 16) & 0xFF) as u8, (nodes & 0xFF) as u8);
-    let mut widgets = Vec::new();
-    for nid in first..first.saturating_add(count) {
-        let caps = h.param(nid, P_WIDGET_CAPS);
-        let kind = (caps >> 20) & 0xF;
-        let override_amp = caps & (1 << 3) != 0;
-        let conns = if caps & (1 << 8) != 0 {
-            h.connections(nid)
-        } else {
-            Vec::new()
-        };
-        let (pin_caps, config) = if kind == KIND_PIN {
-            (
-                h.param(nid, P_PIN_CAPS),
-                h.command(nid, GET_CONFIG_DEFAULT << 8).unwrap_or(0),
-            )
-        } else {
-            (0, 0)
-        };
-        widgets.push(Widget {
-            nid,
-            kind,
-            caps,
-            conns,
-            pin_caps,
-            config,
-            in_amp: if override_amp {
-                h.param(nid, P_IN_AMP)
-            } else {
-                default_in
-            },
-            out_amp: if override_amp {
-                h.param(nid, P_OUT_AMP)
-            } else {
-                default_out
-            },
-        });
-    }
-    // Output pins that are connected to something: line out, speaker and
-    // headphones first; any output-capable pin if the codec names none.
-    let output_pin =
-        |w: &Widget| w.kind == KIND_PIN && w.pin_caps & (1 << 4) != 0 && w.caps & (1 << 9) == 0;
-    let mut pins: Vec<u8> = widgets
-        .iter()
-        .filter(|w| output_pin(w) && w.config >> 30 != 1 && (w.config >> 20) & 0xF <= 2)
-        .map(|w| w.nid)
-        .collect();
-    if pins.is_empty() {
-        pins = widgets
-            .iter()
-            .filter(|w| output_pin(w))
-            .map(|w| w.nid)
-            .collect();
-    }
-    let mut rates = u32::MAX;
-    for pin in pins {
-        let Some(path) = path_to_dac(&widgets, pin, 0, &mut Vec::new()) else {
-            continue;
-        };
-        for (step, &(nid, index)) in path.iter().enumerate() {
-            let Some(w) = widgets.iter().find(|w| w.nid == nid) else {
-                continue;
-            };
-            if w.caps & (1 << 10) != 0 {
-                h.verb12(nid, SET_POWER_STATE, 0);
-            }
-            let last = step + 1 == path.len();
-            if !last && w.conns.len() > 1 && w.kind != KIND_MIXER {
-                h.verb12(nid, SET_CONN_SELECT, index as u8);
-            }
-            if !last && w.kind == KIND_MIXER && w.caps & (1 << 1) != 0 {
-                // Input amplifier of the connection taken: unmuted, 0 dB.
-                h.verb4(
-                    nid,
-                    SET_AMP,
-                    0x7000 | ((index as u16) << 8) | amp_0db(w.in_amp),
-                );
-            }
-            if w.caps & (1 << 2) != 0 {
-                h.verb4(nid, SET_AMP, 0xB000 | amp_0db(w.out_amp));
-            }
-            if w.kind == KIND_PIN {
-                let hp = (w.config >> 20) & 0xF == 2 && w.pin_caps & (1 << 3) != 0;
-                h.verb12(nid, SET_PIN_CONTROL, if hp { 0xC0 } else { 0x40 });
-                if w.pin_caps & (1 << 16) != 0 {
-                    h.verb12(nid, SET_EAPD, 0x02);
-                }
-            }
-            if last && !h.dacs.contains(&nid) {
-                h.dacs.push(nid);
-                let pcm = if w.caps & (1 << 4) != 0 {
-                    h.param(nid, P_PCM)
-                } else {
-                    default_pcm
-                };
-                let pcm = if pcm == 0 { default_pcm } else { pcm };
-                // 16-bit samples are required.
-                rates &= if pcm & (1 << 17) != 0 { pcm & 0x1FF } else { 0 };
-            }
-        }
-        let pin_widget = widgets.iter().find(|w| w.nid == pin);
-        h.outputs
-            .push(pin_widget.map_or("output", |w| pin_name(w.config)));
-    }
-    h.outputs.dedup();
-    h.rates = if h.dacs.is_empty() { 0 } else { rates };
-    // Mix at 48 kHz if every converter offers it, else 44.1 kHz, else the
-    // highest rate they share.
-    let offered = |r: u32| {
-        RATES
-            .iter()
-            .position(|x| x.0 == r)
-            .is_some_and(|i| h.rates & (1 << i) != 0)
-    };
-    h.mix_rate = [48000, 44100]
-        .into_iter()
-        .find(|&r| offered(r))
-        .or_else(|| RATES.iter().rev().map(|x| x.0).find(|&r| offered(r)))
-        .unwrap_or(0);
-    !h.dacs.is_empty() && h.mix_rate != 0
+    println!("HDA: SOUND={}: {}", sound.name(), plan.why);
+    hda.mix_rate = plan.rate;
+    hda.plan = plan;
+    hda.prepare_plan();
+    Ok(hda)
 }
 
 impl Hda {
     fn stop_stream(&self) {
         let ctl = self.sd + SD_CTL;
-        self.regs.write8(ctl, self.regs.read8(ctl) & !(SD_RUN | SD_IOCE));
+        self.regs
+            .write8(ctl, self.regs.read8(ctl) & !(SD_RUN | SD_IOCE));
         let regs = &self.regs;
         wait_for(10, || regs.read8(ctl) & SD_RUN == 0);
         self.regs.write8(self.sd + SD_STS, SD_STS_ALL);
@@ -666,9 +459,8 @@ impl Hda {
         regs.write32(self.sd + SD_BDPL, bdl as u32);
         regs.write32(self.sd + SD_BDPU, (bdl >> 32) as u32);
         regs.write8(self.sd + SD_CTL_STREAM, STREAM_TAG << 4);
-        for dac in self.dacs.clone() {
-            self.verb4(dac, SET_FORMAT, format);
-            self.verb12(dac, SET_STREAM, STREAM_TAG << 4);
+        for (codec, out) in self.fed() {
+            hdacodec::route(self, codec, &out, format, STREAM_TAG);
         }
         let fifos = u32::from(self.regs.read16(self.sd + SD_FIFOS));
         self.regs.write8(self.sd + SD_STS, SD_STS_ALL);
@@ -681,8 +473,8 @@ impl Hda {
     /// the ring.
     fn stop(&mut self) {
         self.stop_stream();
-        for dac in self.dacs.clone() {
-            self.verb12(dac, SET_STREAM, 0);
+        for (codec, out) in self.fed() {
+            hdacodec::route(self, codec, &out, 0, 0);
         }
         self.regs.write32(self.sd + SD_BDPL, 0);
         self.regs.write32(self.sd + SD_BDPU, 0);
@@ -690,6 +482,7 @@ impl Hda {
 
     /// Play the ring until the mixer says stop.
     fn play(&mut self, ring: SoundRing) {
+        self.choose_again();
         let fetched = self.start_stream(ring);
         let len = ring.len as u32;
         loop {
@@ -730,7 +523,11 @@ fn main(_psp: &Psp) -> u8 {
         return 2;
     }
     driver::enable();
-    let mut h = match start(&name) {
+    // CONFIG.SYS's SOUND= (the kernel leaves the line to this driver, as
+    // DRIVERS= is DRIVERS.EXE's).
+    let config = freehold_rt::fs::read_file("C:\\CONFIG.SYS").unwrap_or_default();
+    let (sound, bad_value) = hdacodec::sound_setting(&String::from_utf8_lossy(&config));
+    let mut h = match start(&name, dev.vendor, sound, bad_value) {
         Ok(h) => h,
         Err(why) => {
             driver::status(&why);
@@ -738,15 +535,41 @@ fn main(_psp: &Psp) -> u8 {
             return 1;
         }
     };
+    let (first, _) = h.plan.picks[0];
+    let codec = &h.codecs[first];
+    let mut outputs: Vec<String> = h
+        .plan
+        .picks
+        .iter()
+        .map(|&(ci, oi)| {
+            let c = &h.codecs[ci];
+            let caps = c.widget(c.outputs[oi].pin).map_or(0, |w| w.pin_caps);
+            String::from(c.outputs[oi].label(caps))
+        })
+        .collect();
+    outputs.dedup();
+    let mut dacs: Vec<(usize, u8)> = h
+        .plan
+        .picks
+        .iter()
+        .map(|&(ci, oi)| (ci, h.codecs[ci].outputs[oi].dac))
+        .collect();
+    dacs.sort_unstable();
+    dacs.dedup();
+    let converters = dacs.len();
     let description = format!(
         "{}, codec {}: {:04x}:{:04x}, {} through {} converter(s){}",
         name,
-        h.codec,
-        h.codec_id >> 16,
-        h.codec_id & 0xFFFF,
-        h.outputs.join(", "),
-        h.dacs.len(),
-        if h.immediate { ", immediate commands" } else { "" }
+        codec.addr,
+        codec.vendor >> 16,
+        codec.vendor & 0xFFFF,
+        outputs.join(", "),
+        converters,
+        if h.immediate {
+            ", immediate commands"
+        } else {
+            ""
+        }
     );
     if !driver::sound_register(h.mix_rate, &description) {
         h.stop();

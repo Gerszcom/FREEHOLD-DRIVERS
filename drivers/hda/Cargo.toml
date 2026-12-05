@@ -13,3 +13,4 @@ bench = false
 
 [dependencies]
 freehold-rt = { path = "../../../freehold/programs/rt" }
+hdacodec = { path = "../../crates/hdacodec" }

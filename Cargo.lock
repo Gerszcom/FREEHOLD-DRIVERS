@@ -34,7 +34,12 @@ name = "hda"
 version = "1.0.0"
 dependencies = [
  "freehold-rt",
+ "hdacodec",
 ]
+
+[[package]]
+name = "hdacodec"
+version = "1.0.0"
 
 [[package]]
 name = "i219"
